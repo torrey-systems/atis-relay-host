@@ -75,6 +75,23 @@ A passing test looks like this:
 
 If the radio is an RTL-SDR Blog V4, Raspberry Pi OS Bookworm ships a driver that is too old for it. The window says so and shows an **Install driver** button. Click it once. It needs internet and can take several minutes. It builds the newer driver into `/opt/pi-atc/rtl-sdr` and leaves the system driver alone. Other RTL-SDR radios do not need this step.
 
+## Tuner gain
+
+USB radio capture uses automatic tuner gain unless you set a fixed value. Automatic gain can wind up until speech pins near full scale and sounds harsh, which makes speech-to-text fail.
+
+Start around 20 to 30 dB, listen with Test, and step down if speech is pinned near full scale. 28 dB is a common starting point. The radio only accepts specific tuner values, and the app lists them.
+
+On the audio step, choose a tuner gain, click Test, then click Next and Start.
+
+From a terminal:
+
+```bash
+atis-relay set-gain 28
+atis-relay set-gain auto
+```
+
+You can also set `RTL_GAIN` in `/etc/atis-relay/env` to `auto` or a tuner value such as `28`. If the value is not one the radio accepts, capture falls back to auto and logs a warning.
+
 ## 6. Start
 
 ![Step 3, start and stop the recorder](docs/images/step3-start.png)

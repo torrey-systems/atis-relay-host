@@ -153,12 +153,18 @@ def cmd_install_config(src):
             return 1
 
     dest = env_path()
+    rtl_gain = None
+
+    if "RTL_GAIN" in incoming:
+        rtl_gain = incoming.get("RTL_GAIN")
+
     save_desktop_settings(
         dest,
         stations,
         tokens,
         audio_device=(incoming.get("AUDIO_DEVICE") or "").strip(),
         capture_kind=(incoming.get("CAPTURE_KIND") or "sdr").strip() or "sdr",
+        rtl_gain=rtl_gain,
     )
     write_public_config(read_env_file(dest))
     return 0

@@ -18,6 +18,11 @@ V4_PRODUCT = "Blog V4"
 V4_DRIVER_MARK = b"Blog V4"
 PRIVATE_RTL_DIR = "/opt/pi-atc/rtl-sdr"
 LIBRTLSDR_RE = re.compile(r"librtlsdr\S*\s+=>\s+(\S+)")
+RTL_GAIN_DB = (
+    0.0, 0.9, 1.4, 2.7, 3.7, 7.7, 8.7, 12.5, 14.4, 15.7,
+    16.6, 19.7, 20.7, 22.9, 25.4, 28.0, 29.7, 32.8, 33.8,
+    36.4, 37.2, 38.6, 40.2, 42.1, 43.4, 43.9, 44.5, 48.0, 49.6,
+)
 
 
 def usb_root_hubs(root=USB_DEVICES_DIR):
@@ -101,6 +106,70 @@ def rtl_fm_path():
         return private
 
     return "rtl_fm"
+
+
+def format_rtl_gain(db):
+    text = "%.1f" % float(db)
+
+    if text.endswith(".0"):
+        return text[:-2]
+
+    return text
+
+
+def parse_rtl_gain(raw):
+    if raw is None:
+        return "auto"
+
+    text = str(raw).strip()
+
+    if not text or text.lower() == "auto":
+        return "auto"
+
+    try:
+        value = float(text)
+
+    except (TypeError, ValueError):
+        return None
+
+    for db in RTL_GAIN_DB:
+        if abs(value - db) < 0.05:
+            return format_rtl_gain(db)
+
+    return None
+
+
+def rtl_fm_argv(freq, sample_rate, gain="auto"):
+    parsed = parse_rtl_gain(gain)
+
+    if parsed is None:
+        print("[capture] RTL_GAIN=%s is not a tuner value, using auto" % gain)
+        parsed = "auto"
+
+    args = [
+        rtl_fm_path(),
+        "-f", "%sM" % float(freq),
+        "-M", "am",
+        "-E", "dc",
+    ]
+
+    if parsed != "auto":
+        args.extend(["-g", parsed])
+
+    args.extend(["-s", "24000", "-r", str(sample_rate), "-"])
+    return args
+
+
+def rtl_fm_pipe_command(freq, sample_rate, record_seconds, out_path, gain="auto", timeout_seconds=None):
+    if timeout_seconds is None:
+        timeout_seconds = record_seconds + 10
+
+    cmdline = " ".join(str(part) for part in rtl_fm_argv(freq, sample_rate, gain))
+    return (
+        "timeout %s %s | "
+        "ffmpeg -hide_banner -loglevel error -y "
+        "-t %s -f s16le -ar %s -ac 1 -i - %s"
+    ) % (timeout_seconds, cmdline, record_seconds, sample_rate, out_path)
 
 
 def rtl_fm_library(binary):
@@ -257,7 +326,7 @@ def wav_peak_level(path):
     return min(1.0, peak / 32767.0)
 
 
-def test_capture(device, kind="sdr", freq="126.9", seconds=5, sample_rate=16000):
+def test_capture(device, kind="sdr", freq="126.9", seconds=5, sample_rate=16000, gain="auto"):
     fd, path = tempfile.mkstemp(prefix="atis-relay-test-", suffix=".wav")
     os.close(fd)
     ok = False
@@ -277,11 +346,14 @@ def test_capture(device, kind="sdr", freq="126.9", seconds=5, sample_rate=16000)
             res = _run(cmd, timeout=seconds + 8)
 
         else:
-            cmd = (
-                "timeout %s %s -f %sM -M am -s 24000 -r %s - | "
-                "ffmpeg -hide_banner -loglevel error -y "
-                "-t %s -f s16le -ar %s -ac 1 -i - %s"
-            ) % (seconds + 8, rtl_fm_path(), float(freq), sample_rate, seconds, sample_rate, path)
+            cmd = rtl_fm_pipe_command(
+                float(freq),
+                sample_rate,
+                seconds,
+                path,
+                gain=gain,
+                timeout_seconds=seconds + 8,
+            )
             res = subprocess.run(
                 cmd,
                 shell=True,

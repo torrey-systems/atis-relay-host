@@ -6,7 +6,7 @@ import tempfile
 import subprocess
 import struct
 import math
-from atis_relay_devices import USB_DEVICES_DIR, rtl_fm_path, usb_root_hubs, v4_driver_missing
+from atis_relay_devices import USB_DEVICES_DIR, rtl_fm_pipe_command, usb_root_hubs, v4_driver_missing
 from atis_relay_status import suggestion_for_error, write_status
 from pi_atc_config import (
     apply_runtime_paths,
@@ -212,10 +212,13 @@ def record_wav(out_path: str, freq_mhz: str) -> bool:
             return False
 
     freq = float(freq_mhz)
-    cmd = (
-        f"timeout {CHUNK_SEC + 10} {rtl_fm_path()} -f {freq}M -M am -s 24000 -r {SAMPLE_RATE} - | "
-        f"ffmpeg -hide_banner -loglevel error -y "
-        f"-t {CHUNK_SEC} -f s16le -ar {SAMPLE_RATE} -ac 1 -i - {out_path}"
+    cmd = rtl_fm_pipe_command(
+        freq,
+        SAMPLE_RATE,
+        CHUNK_SEC,
+        out_path,
+        gain=os.environ.get("RTL_GAIN", "auto"),
+        timeout_seconds=CHUNK_SEC + 10,
     )
     try:
         res = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)

@@ -145,7 +145,7 @@ def run_remote_command(action, timeout=60):
     return res.returncode == 0
 
 
-def install_settings(stations, tokens, audio_device="", capture_kind="sdr"):
+def install_settings(stations, tokens, audio_device="", capture_kind="sdr", rtl_gain=None):
     dest = env_path()
     directory = os.path.dirname(dest) or "."
 
@@ -162,6 +162,7 @@ def install_settings(stations, tokens, audio_device="", capture_kind="sdr"):
             tokens,
             audio_device=audio_device,
             capture_kind=capture_kind,
+            rtl_gain=rtl_gain,
         )
         write_public_config()
         return True
@@ -176,6 +177,7 @@ def install_settings(stations, tokens, audio_device="", capture_kind="sdr"):
             tokens,
             audio_device=audio_device,
             capture_kind=capture_kind,
+            rtl_gain=rtl_gain,
         )
         os.chmod(tmp, 0o600)
         res = run_ctl(["install-config", tmp])

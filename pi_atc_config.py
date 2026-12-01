@@ -8,6 +8,8 @@ import sys
 
 from dotenv import load_dotenv
 
+from atis_relay_devices import parse_rtl_gain
+
 AIRPORT_CODE_RE = re.compile(r"^[A-Z0-9]{3,4}$")
 DESKTOP_USER_RE = re.compile(r"^[a-z_][a-z0-9_-]*$")
 
@@ -79,6 +81,7 @@ MIGRATE_KEYS = (
     "TEMP_SHUTDOWN_C",
     "TEMP_RESUME_C",
     "CAPTURE_KIND",
+    "RTL_GAIN",
 )
 
 
@@ -272,7 +275,7 @@ def set_station_token(path, token, icao=None):
     return None
 
 
-def save_desktop_settings(path, stations, tokens, audio_device="", capture_kind="sdr"):
+def save_desktop_settings(path, stations, tokens, audio_device="", capture_kind="sdr", rtl_gain=None):
     data = read_env_file(path) if os.path.isfile(path) else {}
 
     if "ATIS_RELAY_URL" not in data or data.get("ATIS_RELAY_URL") == "":
@@ -313,6 +316,10 @@ def save_desktop_settings(path, stations, tokens, audio_device="", capture_kind=
     if capture_kind:
         data["CAPTURE_KIND"] = capture_kind
 
+    if rtl_gain is not None:
+        parsed = parse_rtl_gain(rtl_gain)
+        data["RTL_GAIN"] = parsed if parsed is not None else "auto"
+
     write_env_file(path, data)
     write_public_config(data)
     return None
@@ -341,6 +348,7 @@ def public_payload(data):
         "stations": [[icao, freq] for icao, freq in stations],
         "audio_device": ((data or {}).get("AUDIO_DEVICE") or "").strip(),
         "capture_kind": ((data or {}).get("CAPTURE_KIND") or "sdr").strip() or "sdr",
+        "rtl_gain": parse_rtl_gain((data or {}).get("RTL_GAIN", "auto")) or "auto",
         "tokens": tokens,
         "remote_commands": remote_commands_enabled(data or {}),
     }
@@ -388,6 +396,7 @@ def read_public_config():
             "stations": [],
             "audio_device": "",
             "capture_kind": "sdr",
+            "rtl_gain": "auto",
             "tokens": {},
             "remote_commands": False,
         }
@@ -405,6 +414,7 @@ def read_public_config():
         "stations": stations,
         "audio_device": data.get("audio_device") or "",
         "capture_kind": data.get("capture_kind") or "sdr",
+        "rtl_gain": data.get("rtl_gain") or "auto",
         "tokens": tokens,
         "remote_commands": data.get("remote_commands") is True,
     }

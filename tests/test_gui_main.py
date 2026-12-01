@@ -48,7 +48,7 @@ class GuiLauncherTest(unittest.TestCase):
         self.assertIn("from atis_relay_gui import main", launcher)
         self.assertIn("sys.exit(main())", launcher)
         self.assertIn('if argv and argv[0] in ("--worker", "worker"):', launcher)
-        self.assertIn('if argv and argv[0] in ("set-key", "set_key", "status"):', launcher)
+        self.assertIn('if argv and argv[0] in ("set-key", "set_key", "set-gain", "set_gain", "status"):', launcher)
         self.assertIn("Exec=atis-relay", desktop)
         self.assertIn("Terminal=false", desktop)
 
