@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 LAST_UPLOAD_FILE = "last_upload.json"
 LAST_COMMAND_FILE = "last_command.json"
 LAST_HEARTBEAT_FILE = "last_heartbeat.json"
+RTL_GAIN_FILE = "rtl_gain.json"
 SETUP_CURRENT_FILE = "setup_current"
 SETUP_EPISODES_FILE = "setup_episodes.jsonl"
 MODE_FILE = "mode"
@@ -165,6 +166,88 @@ def read_last_upload():
 def read_last_uploads():
     _, stations = read_upload_state()
     return stations
+
+
+def read_auto_gain_state():
+    from atis_relay_devices import DEFAULT_AUTO_GAIN, parse_rtl_gain
+
+    data = read_json(state_path(RTL_GAIN_FILE), default=None)
+    gain = DEFAULT_AUTO_GAIN
+    clips = 0
+
+    if isinstance(data, dict):
+        parsed = parse_rtl_gain(data.get("gain"))
+
+        if parsed not in (None, "auto", "tuner"):
+            gain = parsed
+
+        try:
+            clips = int(data.get("clips_since_change") or 0)
+
+        except (TypeError, ValueError):
+            clips = 0
+
+        if clips < 0:
+            clips = 0
+
+    return {
+        "gain": gain,
+        "clips_since_change": clips,
+    }
+
+
+def write_auto_gain_state(gain, clips_since_change=0):
+    from atis_relay_devices import DEFAULT_AUTO_GAIN, parse_rtl_gain
+
+    parsed = parse_rtl_gain(gain)
+
+    if parsed in (None, "auto", "tuner"):
+        parsed = DEFAULT_AUTO_GAIN
+
+    try:
+        clips = int(clips_since_change)
+
+    except (TypeError, ValueError):
+        clips = 0
+
+    if clips < 0:
+        clips = 0
+
+    ensure_state_dir()
+    write_json_atomic(state_path(RTL_GAIN_FILE), {
+        "gain": parsed,
+        "clips_since_change": clips,
+    })
+    return {
+        "gain": parsed,
+        "clips_since_change": clips,
+    }
+
+
+def rtl_gain_report(environ=None):
+    from atis_relay_devices import parse_rtl_gain
+
+    if environ is None:
+        environ = os.environ
+
+    mode = parse_rtl_gain(environ.get("RTL_GAIN", "auto")) or "auto"
+
+    if mode == "tuner":
+        return {
+            "mode": "tuner",
+            "gain": None,
+        }
+
+    if mode == "auto":
+        return {
+            "mode": "auto",
+            "gain": read_auto_gain_state()["gain"],
+        }
+
+    return {
+        "mode": "fixed",
+        "gain": mode,
+    }
 
 
 def record_last_heartbeat(now=None, icao=None):

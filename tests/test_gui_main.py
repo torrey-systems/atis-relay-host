@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -48,7 +49,7 @@ class GuiLauncherTest(unittest.TestCase):
         self.assertIn("from atis_relay_gui import main", launcher)
         self.assertIn("sys.exit(main())", launcher)
         self.assertIn('if argv and argv[0] in ("--worker", "worker"):', launcher)
-        self.assertIn('if argv and argv[0] in ("set-key", "set_key", "status"):', launcher)
+        self.assertIn('if argv and argv[0] in ("set-key", "set_key", "set-gain", "set_gain", "status"):', launcher)
         self.assertIn("Exec=atis-relay", desktop)
         self.assertIn("Terminal=false", desktop)
 
@@ -260,6 +261,36 @@ class DriverPromptTest(unittest.TestCase):
             self.assertFalse(self.gui.AtisRelayWindow._driver_done(window, ok))
             window.driver_btn.set_sensitive.assert_called_once_with(True)
             window.step2_note.set_text.assert_called_once_with(expected)
+
+
+class GainStatusTextTest(unittest.TestCase):
+    def setUp(self):
+        _install_gi_stubs()
+        self.tmpdir = tempfile.TemporaryDirectory()
+        self.env_patch = patch.dict(os.environ, {
+            "PI_ATC_STATE_DIR": self.tmpdir.name,
+        }, clear=False)
+        self.env_patch.start()
+
+    def tearDown(self):
+        self.env_patch.stop()
+        self.tmpdir.cleanup()
+
+    def test_format_gain_status_shows_mode_and_gain(self):
+        import atis_relay_gui
+        import pi_atc_state as state
+
+        self.assertEqual(atis_relay_gui.format_gain_status("tuner"), "Tuner gain: tuner auto")
+        self.assertEqual(atis_relay_gui.format_gain_status("28"), "Tuner gain: 28 dB")
+        self.assertEqual(
+            atis_relay_gui.format_gain_status("auto"),
+            "Tuner gain: auto, now 28 dB",
+        )
+        state.write_auto_gain_state("25.4", 0)
+        self.assertEqual(
+            atis_relay_gui.format_gain_status("auto"),
+            "Tuner gain: auto, now 25.4 dB",
+        )
 
 
 if __name__ == "__main__":

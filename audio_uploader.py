@@ -6,7 +6,15 @@ import tempfile
 import subprocess
 import struct
 import math
-from atis_relay_devices import USB_DEVICES_DIR, rtl_fm_path, usb_root_hubs, v4_driver_missing
+from atis_relay_devices import (
+    USB_DEVICES_DIR,
+    choose_auto_gain,
+    parse_rtl_gain,
+    rtl_fm_pipe_command,
+    usb_root_hubs,
+    v4_driver_missing,
+    wav_level_stats,
+)
 from atis_relay_status import suggestion_for_error, write_status
 from pi_atc_config import (
     apply_runtime_paths,
@@ -17,7 +25,13 @@ from pi_atc_config import (
     station_token_for,
     upload_mode,
 )
-from pi_atc_state import derive_pi_id, record_last_upload, utc_now_iso
+from pi_atc_state import (
+    derive_pi_id,
+    read_auto_gain_state,
+    record_last_upload,
+    utc_now_iso,
+    write_auto_gain_state,
+)
 
 WAIT_SEC = 60
 
@@ -212,10 +226,13 @@ def record_wav(out_path: str, freq_mhz: str) -> bool:
             return False
 
     freq = float(freq_mhz)
-    cmd = (
-        f"timeout {CHUNK_SEC + 10} {rtl_fm_path()} -f {freq}M -M am -s 24000 -r {SAMPLE_RATE} - | "
-        f"ffmpeg -hide_banner -loglevel error -y "
-        f"-t {CHUNK_SEC} -f s16le -ar {SAMPLE_RATE} -ac 1 -i - {out_path}"
+    cmd = rtl_fm_pipe_command(
+        freq,
+        SAMPLE_RATE,
+        CHUNK_SEC,
+        out_path,
+        gain=capture_rtl_gain(),
+        timeout_seconds=CHUNK_SEC + 10,
     )
     try:
         res = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
@@ -227,6 +244,56 @@ def record_wav(out_path: str, freq_mhz: str) -> bool:
     except Exception as e:
         print(f"[capture] {e}")
         return False
+
+
+def capture_rtl_gain():
+    mode = parse_rtl_gain(os.environ.get("RTL_GAIN", "auto"))
+
+    if mode is None:
+        print("[capture] RTL_GAIN=%s is not a tuner value, using auto" % os.environ.get("RTL_GAIN"))
+        mode = "auto"
+
+    if mode == "tuner":
+        return "tuner"
+
+    if mode != "auto":
+        return mode
+
+    return read_auto_gain_state()["gain"]
+
+
+def adjust_auto_gain(wav_path):
+    mode = parse_rtl_gain(os.environ.get("RTL_GAIN", "auto"))
+
+    if mode != "auto":
+        return None
+
+    state = read_auto_gain_state()
+    stats = wav_level_stats(wav_path)
+    new_gain, reason = choose_auto_gain(
+        state["gain"],
+        stats,
+        state["clips_since_change"],
+    )
+
+    if reason:
+        print(
+            "[gain] %s -> %s (%s peak=%.1fdBFS near=%.2f%% rms=%.1fdBFS)"
+            % (
+                state["gain"],
+                new_gain,
+                reason,
+                stats["peak_dbfs"],
+                100.0 * stats["near_full_frac"],
+                stats["speech_rms_dbfs"],
+            )
+        )
+        write_auto_gain_state(new_gain, 0)
+        return new_gain
+
+    write_auto_gain_state(state["gain"], state["clips_since_change"] + 1)
+    return None
+
 
 bucket = "ownnav-maps"
 prefix = "raw_atc_stream/"
@@ -470,6 +537,7 @@ def main():
             continue
 
         thermal_recovery = False
+        adjust_auto_gain(wav_path)
 
         try:
             st = station_state[icao]

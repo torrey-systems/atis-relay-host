@@ -8,7 +8,15 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf, GLib, Gtk
 
-from atis_relay_devices import list_capture_devices, test_capture, v4_driver_missing
+from atis_relay_devices import (
+    RTL_GAIN_DB,
+    format_rtl_gain,
+    list_capture_devices,
+    parse_rtl_gain,
+    test_capture,
+    v4_driver_missing,
+)
+from pi_atc_state import read_auto_gain_state, rtl_gain_report
 from atis_relay_service import (
     disable_service,
     enable_service,
@@ -117,11 +125,34 @@ def header_logo_image():
             return None
 
 
-def run_capture_test(item, freq):
+def format_gain_status(mode=None, environ=None):
+    if mode is not None:
+        parsed = parse_rtl_gain(mode) or "auto"
+
+        if parsed == "tuner":
+            return "Tuner gain: tuner auto"
+
+        if parsed == "auto":
+            return "Tuner gain: auto, now %s dB" % read_auto_gain_state()["gain"]
+
+        return "Tuner gain: %s dB" % parsed
+
+    report = rtl_gain_report(environ)
+
+    if report["mode"] == "tuner":
+        return "Tuner gain: tuner auto"
+
+    if report["mode"] == "auto":
+        return "Tuner gain: auto, now %s dB" % report["gain"]
+
+    return "Tuner gain: %s dB" % report["gain"]
+
+
+def run_capture_test(item, freq, gain="auto"):
     paused = is_worker_active() and stop_worker()
 
     try:
-        return test_capture(item["id"], kind=item["kind"], freq=freq)
+        return test_capture(item["id"], kind=item["kind"], freq=freq, gain=gain)
 
     finally:
         if paused:
@@ -236,6 +267,21 @@ class AtisRelayWindow(Gtk.Window):
         box.pack_start(hint, False, False, 0)
         self.device_combo = Gtk.ComboBoxText()
         box.pack_start(self._labeled("Audio input", self.device_combo), False, False, 0)
+        self.gain_combo = Gtk.ComboBoxText()
+        self.gain_combo.append("auto", "Auto")
+        self.gain_combo.append("tuner", "Tuner auto")
+
+        for db in RTL_GAIN_DB:
+            text = format_rtl_gain(db)
+            self.gain_combo.append(text, "%s dB" % text)
+
+        self.gain_combo.set_active_id("auto")
+        self.gain_combo.connect("changed", lambda *_a: self._refresh_gain_status())
+        box.pack_start(self._labeled("Tuner gain (USB radio)", self.gain_combo), False, False, 0)
+        self.gain_status = Gtk.Label()
+        self.gain_status.set_xalign(0)
+        self.gain_status.set_line_wrap(True)
+        box.pack_start(self.gain_status, False, False, 0)
         row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         refresh = Gtk.Button.new_with_label("Refresh list")
         refresh.connect("clicked", lambda *_a: self._reload_devices())
@@ -286,6 +332,10 @@ class AtisRelayWindow(Gtk.Window):
         self.status_label.set_xalign(0)
         self.status_label.get_style_context().add_class("heading")
         box.pack_start(self.status_label, False, False, 0)
+        self.gain_label = Gtk.Label()
+        self.gain_label.set_xalign(0)
+        self.gain_label.set_line_wrap(True)
+        box.pack_start(self.gain_label, False, False, 0)
         self.upload_label = Gtk.Label(label="Last upload: none yet")
         self.upload_label.set_xalign(0)
         box.pack_start(self.upload_label, False, False, 0)
@@ -345,6 +395,7 @@ class AtisRelayWindow(Gtk.Window):
                 "tokens": public.get("tokens") or {},
                 "audio_device": public.get("audio_device") or "",
                 "capture_kind": public.get("capture_kind") or "sdr",
+                "rtl_gain": public.get("rtl_gain") or "auto",
                 "remote_commands": public.get("remote_commands") is True,
             }
 
@@ -357,6 +408,7 @@ class AtisRelayWindow(Gtk.Window):
             },
             "audio_device": (data.get("AUDIO_DEVICE") or "").strip(),
             "capture_kind": (data.get("CAPTURE_KIND") or "sdr").strip() or "sdr",
+            "rtl_gain": (data.get("RTL_GAIN") or "auto").strip() or "auto",
             "remote_commands": remote_commands_enabled(data),
         }
 
@@ -393,6 +445,8 @@ class AtisRelayWindow(Gtk.Window):
         self._show_remote_commands(bool(saved.get("remote_commands")))
         self._saved_device = saved.get("audio_device") or ""
         self._saved_kind = saved.get("capture_kind") or "sdr"
+        self._show_gain(saved.get("rtl_gain") or "auto")
+        self._refresh_gain_status()
 
     def _show_remote_commands(self, enabled):
         self.remote.handler_block(self.remote_handler)
@@ -449,12 +503,49 @@ class AtisRelayWindow(Gtk.Window):
 
         return tokens
 
+    def _show_gain(self, value):
+        parsed = parse_rtl_gain(value)
+
+        if parsed is None:
+            parsed = "auto"
+
+        self.gain_combo.set_active_id(parsed)
+
+    def _gain_from_form(self):
+        parsed = parse_rtl_gain(self.gain_combo.get_active_id())
+
+        if parsed is None:
+            return "auto"
+
+        return parsed
+
+    def _gain_for_test(self):
+        mode = self._gain_from_form()
+
+        if mode == "auto":
+            return read_auto_gain_state()["gain"]
+
+        return mode
+
+    def _refresh_gain_status(self):
+        if not hasattr(self, "gain_combo"):
+            return
+
+        text = format_gain_status(self._gain_from_form())
+
+        if hasattr(self, "gain_status"):
+            self.gain_status.set_text(text)
+
+        if hasattr(self, "gain_label"):
+            self.gain_label.set_text(text)
+
     def _save_form(self, stations, tokens, audio_device="", capture_kind="sdr"):
         return install_settings(
             stations,
             tokens,
             audio_device=audio_device,
             capture_kind=capture_kind,
+            rtl_gain=self._gain_from_form(),
         )
 
     def _on_step1_next(self, _button):
@@ -568,9 +659,10 @@ class AtisRelayWindow(Gtk.Window):
         self.level.set_fraction(0.1)
         self.level.set_text("Testing")
         freq = self.freq1.get_text().strip() or "126.9"
+        gain = self._gain_for_test()
 
         def work():
-            ok, level, error = run_capture_test(item, freq)
+            ok, level, error = run_capture_test(item, freq, gain=gain)
             GLib.idle_add(self._test_done, ok, level, error)
 
         threading.Thread(target=work, daemon=True).start()
@@ -628,6 +720,7 @@ class AtisRelayWindow(Gtk.Window):
 
         self.error_label.set_text(data.get("error") or "")
         self.fix_label.set_text(data.get("fix") or "")
+        self._refresh_gain_status()
         self._show_notice(read_notice())
         worker_active = is_worker_active()
 

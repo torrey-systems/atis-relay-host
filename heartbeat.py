@@ -25,6 +25,7 @@ from pi_atc_state import (
     read_mode,
     read_setup_episodes,
     record_last_heartbeat,
+    rtl_gain_report,
     should_persist_command,
     utc_now_iso,
     write_last_command,
@@ -311,6 +312,7 @@ def collect_status(now=None, pi_id=None):
         "setup_episodes": read_setup_episodes(),
         "commands": {"fetch": "skipped"},
         "last_command": read_last_command(),
+        **_rtl_gain_status(),
     }
 
 
@@ -457,6 +459,18 @@ def parse_throttled_flags(raw):
         return None
 
 
+def _rtl_gain_status():
+    report = rtl_gain_report()
+    data = {
+        "rtl_gain_mode": report.get("mode"),
+    }
+
+    if report.get("gain") is not None:
+        data["rtl_gain"] = report["gain"]
+
+    return data
+
+
 def heartbeat_payload_from_status(status):
     service = status.get("pi_atc_service") or {}
     active = service.get("active")
@@ -466,6 +480,8 @@ def heartbeat_payload_from_status(status):
         "throttled_flags": parse_throttled_flags(status.get("throttled")),
         "capture_status": capture,
         "last_error": None,
+        "rtl_gain_mode": status.get("rtl_gain_mode"),
+        "rtl_gain": status.get("rtl_gain"),
     }
     uptime = status.get("uptime_seconds")
 
