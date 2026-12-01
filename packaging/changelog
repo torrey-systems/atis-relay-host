@@ -1,3 +1,10 @@
+atis-relay-host (0.2.2) unstable; urgency=medium
+
+  * Use audio-based automatic tuner gain by default so speech is not pinned near full scale.
+  * Block AM DC offset in USB radio capture.
+
+ -- Torrey Systems <deploy@atisrelay.com>  Tue, 01 Dec 2026 05:00:00 +0000
+
 atis-relay-host (0.2.1) unstable; urgency=medium
 
   * Show the ATIS Relay window on launch; closing the window quits the app.
