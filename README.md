@@ -77,20 +77,21 @@ If the radio is an RTL-SDR Blog V4, Raspberry Pi OS Bookworm ships a driver that
 
 ## Tuner gain
 
-USB radio capture uses automatic tuner gain unless you set a fixed value. Automatic gain can wind up until speech pins near full scale and sounds harsh, which makes speech-to-text fail.
+USB radio capture uses audio-based automatic gain by default. It starts around 28 dB and steps using the recorded clips, so speech is not pinned near full scale. The last chosen gain is kept across restarts.
 
-Start around 20 to 30 dB, listen with Test, and step down if speech is pinned near full scale. 28 dB is a common starting point. The radio only accepts specific tuner values, and the app lists them.
+You do not need to set a gain by hand. If you are troubleshooting, pick a fixed tuner value, or Tuner auto to use the radio's own AGC.
 
-On the audio step, choose a tuner gain, click Test, then click Next and Start.
+On the audio step, Auto is the default. A dB value holds that gain. Click Test, then Next and Start.
 
 From a terminal:
 
 ```bash
-atis-relay set-gain 28
 atis-relay set-gain auto
+atis-relay set-gain tuner
+atis-relay set-gain 28
 ```
 
-You can also set `RTL_GAIN` in `/etc/atis-relay/env` to `auto` or a tuner value such as `28`. If the value is not one the radio accepts, capture falls back to auto and logs a warning.
+You can also set `RTL_GAIN` in `/etc/atis-relay/env` to `auto`, `tuner`, or a tuner value such as `28`. If the value is not one the radio accepts, capture falls back to auto and logs a warning.
 
 ## 6. Start
 

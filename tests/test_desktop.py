@@ -807,8 +807,7 @@ class RadioDriverTest(unittest.TestCase):
 
         self.assertEqual(len(seen), 1)
         self.assertIn(" /opt/pi-atc/rtl-sdr/bin/rtl_fm -f 126.9M -M am ", seen[0])
-        self.assertIn(" -E dc ", seen[0])
-        self.assertNotIn(" -g ", seen[0])
+        self.assertIn(" -E dc -g 28 ", seen[0])
 
     def test_usb_reset_targets_the_radio_device_node(self):
         _fake_usb_device(self.root, "3-1", "0bda", "2838", "RTLSDRBlog", "Blog V4", "3", "12")

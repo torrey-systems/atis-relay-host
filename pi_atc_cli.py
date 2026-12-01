@@ -22,7 +22,13 @@ from pi_atc_config import (
     upload_mode,
     write_public_config,
 )
-from pi_atc_state import read_last_heartbeat, read_last_upload, read_last_uploads, read_mode
+from pi_atc_state import (
+    read_last_heartbeat,
+    read_last_upload,
+    read_last_uploads,
+    read_mode,
+    rtl_gain_report,
+)
 
 def default_restart(names=None):
     from atis_relay_service import restart_worker
@@ -130,13 +136,13 @@ def cmd_set_gain(argv, stdout=None, restart_fn=None, path=None):
         path = env_path()
 
     if len(argv) != 2:
-        print("set-gain requires auto or a tuner value", file=stdout)
+        print("set-gain requires auto, tuner, or a tuner value", file=stdout)
         return 1
 
     parsed = parse_rtl_gain(argv[1])
 
     if parsed is None:
-        print("tuner gain must be auto or a value the radio accepts (for example 20.7, 25.4, or 28)", file=stdout)
+        print("tuner gain must be auto, tuner, or a value the radio accepts (for example 20.7, 25.4, or 28)", file=stdout)
         return 1
 
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -165,6 +171,7 @@ def cmd_status(stdout=None, environ=None):
         print("can't read config (permission)", file=stdout)
         print("relay url: %s" % atis_relay_url(environ), file=stdout)
         print("device mode: %s" % device_mode, file=stdout)
+        print("tuner gain: %s" % _format_gain_status(environ), file=stdout)
         _print_runtime_status(stdout, heartbeat, last, uploads)
         return 0
 
@@ -186,8 +193,22 @@ def cmd_status(stdout=None, environ=None):
         print("stations: not set", file=stdout)
 
     print("device mode: %s" % device_mode, file=stdout)
+    print("tuner gain: %s" % _format_gain_status(environ), file=stdout)
     _print_runtime_status(stdout, heartbeat, last, uploads)
     return 0
+
+
+def _format_gain_status(environ):
+    report = rtl_gain_report(environ)
+    mode = report.get("mode")
+
+    if mode == "tuner":
+        return "tuner auto"
+
+    if mode == "auto":
+        return "auto %s" % report.get("gain")
+
+    return report.get("gain") or "auto"
 
 
 def _print_runtime_status(stdout, heartbeat, last, uploads):
@@ -214,7 +235,7 @@ def _print_runtime_status(stdout, heartbeat, last, uploads):
 def usage(stdout):
     print("usage: atis-relay", file=stdout)
     print("       atis-relay set-key [--icao CODE] [token]", file=stdout)
-    print("       atis-relay set-gain auto|DB", file=stdout)
+    print("       atis-relay set-gain auto|tuner|DB", file=stdout)
     print("       atis-relay status", file=stdout)
 
 

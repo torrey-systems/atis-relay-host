@@ -179,6 +179,50 @@ class HeartbeatTest(unittest.TestCase):
         self.assertEqual(payload["uptime_seconds"], 12)
         self.assertEqual(payload["capture_status"], "running")
         self.assertIsNone(payload["last_error"])
+        self.assertNotIn("rtl_gain_mode", payload)
+        self.assertNotIn("rtl_gain", payload)
+
+    def test_http_payload_includes_gain_fields(self):
+        payload = heartbeat.heartbeat_payload_from_status({
+            "pi_atc_service": {"active": "active"},
+            "rtl_gain_mode": "auto",
+            "rtl_gain": "25.4",
+        })
+        self.assertEqual(payload["rtl_gain_mode"], "auto")
+        self.assertEqual(payload["rtl_gain"], "25.4")
+
+        payload = heartbeat.heartbeat_payload_from_status({
+            "pi_atc_service": {"active": "active"},
+            "rtl_gain_mode": "tuner",
+        })
+        self.assertEqual(payload["rtl_gain_mode"], "tuner")
+        self.assertNotIn("rtl_gain", payload)
+
+    def test_collect_status_includes_auto_gain(self):
+        with patch.dict(os.environ, {"RTL_GAIN": "auto"}, clear=False):
+            status = heartbeat.collect_status(pi_id="test-pi")
+
+        self.assertEqual(status["rtl_gain_mode"], "auto")
+        self.assertEqual(status["rtl_gain"], "28")
+        state.write_auto_gain_state("25.4")
+
+        with patch.dict(os.environ, {"RTL_GAIN": "auto"}, clear=False):
+            status = heartbeat.collect_status(pi_id="test-pi")
+
+        self.assertEqual(status["rtl_gain_mode"], "auto")
+        self.assertEqual(status["rtl_gain"], "25.4")
+
+        with patch.dict(os.environ, {"RTL_GAIN": "tuner"}, clear=False):
+            status = heartbeat.collect_status(pi_id="test-pi")
+
+        self.assertEqual(status["rtl_gain_mode"], "tuner")
+        self.assertNotIn("rtl_gain", status)
+
+        with patch.dict(os.environ, {"RTL_GAIN": "19.7"}, clear=False):
+            status = heartbeat.collect_status(pi_id="test-pi")
+
+        self.assertEqual(status["rtl_gain_mode"], "fixed")
+        self.assertEqual(status["rtl_gain"], "19.7")
 
     def test_capture_unit_defaults_to_factory_unit(self):
         with patch.dict(os.environ):
